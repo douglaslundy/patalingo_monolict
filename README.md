@@ -20,7 +20,7 @@ Todas as alterações (novos alunos, progresso e logs) são gravadas diretamente
 ## Hospedar na Vercel (1 Único Repositório)
 1. Suba esta pasta para um repositório no GitHub (todos os arquivos são menores que 2 MiB, sem necessidade de Git LFS).
 2. No painel da Vercel, clique em **Add New → Project** e importe o repositório.
-3. Clique em **Deploy** (nenhum comando de build ou `npm install` é necessário).
+3. Mantenha o preset **Other** definido por `framework: null` no `vercel.json` e clique em **Deploy** (não há etapa de build). Assim, `public/` é servido como frontend estático e `api/index.js` é publicado como função. O preset Node pode encaminhar as rotas reescritas ao servidor local e devolver HTML no lugar da API.
 
 ### Persistência na Vercel
 O arquivo `data/patalingo-db.json` é apenas o banco inicial. O diretório `/tmp` da Vercel não é um banco persistente e não deve guardar cadastros ou progresso de produção.
