@@ -1,0 +1,117 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const SEED_PATH = path.join(process.cwd(), 'data', 'patalingo-db.json');
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const FILE_DB_PATH = process.env.PATALINGO_DB_PATH
+  || (IS_VERCEL ? '/tmp/patalingo-db.json' : SEED_PATH);
+
+const KV_URL = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').replace(/\/+$/, '');
+const KV_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
+const KV_KEY = process.env.PATALINGO_KV_KEY || 'patalingo:db:v2';
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  if (!stored || typeof stored !== 'string') return false;
+  const parts = stored.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, expected] = parts;
+  const derived = crypto.scryptSync(String(password), salt, expected.length / 2).toString('hex');
+  try {
+    return crypto.timingSafeEqual(Buffer.from(derived, 'hex'), Buffer.from(expected, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+function readSeed() {
+  const raw = fs.readFileSync(SEED_PATH, 'utf8');
+  return JSON.parse(raw);
+}
+
+async function kvGet() {
+  const res = await fetch(`${KV_URL}/get/${encodeURIComponent(KV_KEY)}`, {
+    headers: { Authorization: `Bearer ${KV_TOKEN}` },
+  });
+  if (!res.ok) throw new Error(`KV GET failed (${res.status})`);
+  const body = await res.json();
+  if (!body || !body.result) return null;
+  return typeof body.result === 'string' ? JSON.parse(body.result) : body.result;
+}
+
+async function kvSet(dbObj) {
+  const res = await fetch(`${KV_URL}/set/${encodeURIComponent(KV_KEY)}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${KV_TOKEN}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(JSON.stringify(dbObj)),
+  });
+  if (!res.ok) throw new Error(`KV SET failed (${res.status})`);
+}
+
+async function readDb() {
+  if (KV_URL && KV_TOKEN) {
+    try {
+      const remote = await kvGet();
+      if (remote && Array.isArray(remote.users)) return remote;
+      const seed = readSeed();
+      await kvSet(seed);
+      return seed;
+    } catch (err) {
+      console.error('[PataLingo DB] KV fallback to local file:', err.message);
+    }
+  }
+  if (!fs.existsSync(FILE_DB_PATH)) {
+    const seed = readSeed();
+    fs.mkdirSync(path.dirname(FILE_DB_PATH), { recursive: true });
+    fs.writeFileSync(FILE_DB_PATH, JSON.stringify(seed, null, 2), 'utf8');
+    return seed;
+  }
+  return JSON.parse(fs.readFileSync(FILE_DB_PATH, 'utf8'));
+}
+
+async function writeDb(dbObj) {
+  if (KV_URL && KV_TOKEN) {
+    try {
+      await kvSet(dbObj);
+    } catch (err) {
+      console.error('[PataLingo DB] KV write error:', err.message);
+    }
+  }
+  fs.mkdirSync(path.dirname(FILE_DB_PATH), { recursive: true });
+  const tmp = FILE_DB_PATH + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(dbObj, null, 2), 'utf8');
+  fs.renameSync(tmp, FILE_DB_PATH);
+}
+
+function getStorageMode() {
+  if (KV_URL && KV_TOKEN) return 'vercel-kv-persistent';
+  if (IS_VERCEL) return 'vercel-tmp-json';
+  return 'local-file-json';
+}
+
+function sanitizeUser(u) {
+  if (!u) return null;
+  const { passwordHash, ...safe } = u;
+  return safe;
+}
+
+module.exports = {
+  readDb,
+  writeDb,
+  hashPassword,
+  verifyPassword,
+  getStorageMode,
+  sanitizeUser,
+  FILE_DB_PATH,
+};

@@ -1,0 +1,13 @@
+{
+  "name": "patalingo-vercel-monolith",
+  "version": "5.9.0",
+  "private": true,
+  "description": "PataLingo Monolito (Frontend PWA + Backend API Node.js + Banco em Arquivo JSON local/Vercel)",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  }
+}

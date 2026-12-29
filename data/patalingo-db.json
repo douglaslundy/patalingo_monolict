@@ -1,0 +1,109 @@
+{
+  "meta": {
+    "schemaVersion": 2,
+    "platform": "PataLingo Monolith",
+    "coursesCount": 10,
+    "lessonsCount": 240
+  },
+  "users": [
+    {
+      "id": "u_admin",
+      "name": "Administrador PataLingo",
+      "email": "admin@patalingo.com",
+      "cpf": "000.000.000-00",
+      "passwordHash": "scrypt$patalingo_admin_salt_v1$a337e2dcb5ddb19364e1b7427bbf055b82fb607b4ae3805613f8910349a7465536e4092d3bc0ac6843686cf8fc765cc6f1d03b5edad01d2bac68a60b891bebaa",
+      "role": "admin",
+      "status": "active",
+      "fullAccess": true,
+      "theme": "light",
+      "createdAt": "2026-12-28T00:00:00.000Z",
+      "lastLoginAt": null,
+      "progress": {
+        "activeCourseId": "pet",
+        "xp": 0,
+        "streak": 0,
+        "hearts": 5,
+        "completedLessons": [],
+        "courseUnlocks": {},
+        "triageResult": null,
+        "settings": {}
+      }
+    }
+  ],
+  "sessions": {},
+  "dogs": [],
+  "activityLogs": [],
+  "dailyExerciseLogs": [],
+  "coursesCatalog": [
+    {
+      "id": "pet",
+      "shortName": "Adestramento Pet",
+      "modulesCount": 6,
+      "lessonsCount": 24,
+      "videosCount": 23
+    },
+    {
+      "id": "motivacao",
+      "shortName": "Motivação (Cães Tranquilos)",
+      "modulesCount": 6,
+      "lessonsCount": 24,
+      "videosCount": 24
+    },
+    {
+      "id": "agility",
+      "shortName": "Agility Canino",
+      "modulesCount": 6,
+      "lessonsCount": 24,
+      "videosCount": 24
+    },
+    {
+      "id": "protecao",
+      "shortName": "Guarda e Proteção",
+      "modulesCount": 6,
+      "lessonsCount": 24,
+      "videosCount": 24
+    },
+    {
+      "id": "problemas",
+      "shortName": "Problemas Comportamentais",
+      "modulesCount": 6,
+      "lessonsCount": 24,
+      "videosCount": 24
+    },
+    {
+      "id": "etologia",
+      "shortName": "Psicologia & Etologia",
+      "modulesCount": 6,
+      "lessonsCount": 24,
+      "videosCount": 24
+    },
+    {
+      "id": "reatividade",
+      "shortName": "Reatividade e Agressividade",
+      "modulesCount": 6,
+      "lessonsCount": 24,
+      "videosCount": 24
+    },
+    {
+      "id": "obediencia",
+      "shortName": "Obediência Básico→Avançado",
+      "modulesCount": 6,
+      "lessonsCount": 24,
+      "videosCount": 24
+    },
+    {
+      "id": "alimentacao",
+      "shortName": "Alimentação Saudável",
+      "modulesCount": 6,
+      "lessonsCount": 24,
+      "videosCount": 24
+    },
+    {
+      "id": "linguagem",
+      "shortName": "Linguagem Canina",
+      "modulesCount": 6,
+      "lessonsCount": 24,
+      "videosCount": 24
+    }
+  ]
+}
