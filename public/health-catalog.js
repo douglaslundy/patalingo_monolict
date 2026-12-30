@@ -16,3 +16,11 @@ window.PataHealthCatalog = [
   { id: 'bronchiguard', category: 'vaccine', name: 'Tosse dos canis — BronchiGuard', duration: 1, unit: 'years', note: 'Referência de reforço anual. O esquema inicial da vacina injetável tem doses adicionais; confirme o intervalo prescrito.', source: 'https://www.zoetis.com.br/_locale-assets/arquivos/animais-de-companhia/biblioteca/materiais-tecnicos-de-produtos/estudo-eficacia-vanguard-2019.pdf' },
   { id: 'drontal-plus', category: 'dewormer', name: 'Drontal Plus + Sabor', duration: 3, unit: 'months', note: 'O fabricante cita repetição a cada 3 meses ou conforme orientação veterinária. Isso é intervalo de controle, não proteção contínua. Filhotes e giárdia exigem protocolos diferentes.', source: 'https://meupet.elanco.com/br/nossos-produtos/drontal/drontal-caes-plus' },
 ];
+
+// Esquemas iniciais descritos nos programas/bulas das vacinas específicas.
+for (const product of window.PataHealthCatalog) {
+  if (['vanguard-v10', 'vanguard-v8', 'bronchiguard'].includes(product.id)) {
+    product.primaryDuration = 3;
+    product.primaryUnit = 'weeks';
+  }
+}

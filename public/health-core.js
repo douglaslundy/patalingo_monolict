@@ -36,13 +36,27 @@
     if (!Number.isFinite(kg) || kg < 0.1 || kg > 150) throw Error('Informe um peso entre 0,1 e 150 kg.');
     return Math.round(kg * 100) / 100;
   }
+  function interval(product, stage = 'booster') {
+    const primary = product.category === 'vaccine' && stage === 'primary';
+    const duration = primary ? (product.primaryDuration ?? product.duration) : product.duration;
+    const unit = primary ? (product.primaryUnit || product.unit) : product.unit;
+    nextDate('2026-01-01', duration, unit);
+    return { duration: Number(duration), unit };
+  }
+  function product(value) {
+    if (!value || !Object.hasOwn(categories, value.category) || !text(value.name) || !text(value.brand)) throw Error('Informe categoria, nome e marca do produto.');
+    const standard = interval(value);
+    const initial = interval(value, 'primary');
+    return { id: text(value.id, 100), category: value.category, name: text(value.name), brand: text(value.brand, 100),
+      ...standard, primaryDuration: initial.duration, primaryUnit: initial.unit, note: text(value.note, 1000), custom: true };
+  }
   function record(value) {
     if (!value || !Object.hasOwn(categories, value.category) || !text(value.product)) throw Error('Informe a categoria e o produto.');
     date(value.appliedOn);
     if (value.appliedOn > today()) throw Error('A aplicação não pode estar no futuro.');
     return {
       id: text(value.id, 100), category: value.category, product: text(value.product),
-      productId: text(value.productId, 100), appliedOn: value.appliedOn,
+      productId: text(value.productId, 100), brand: text(value.brand, 100), appliedOn: value.appliedOn,
       duration: Number(value.duration), unit: value.unit,
       nextDue: nextDate(value.appliedOn, value.duration, value.unit),
       weightKg: value.weightKg === '' || value.weightKg == null ? null : weight(value.weightKg),
@@ -59,5 +73,5 @@
     const days = Math.round((date(nextDue) - date(reference)) / 86400000);
     return { days, label: days < 0 ? 'Atrasada' : days === 0 ? 'Hoje' : days <= 30 ? 'Nos próximos 30 dias' : 'Agendada', tone: days < 0 ? 'late' : days <= 30 ? 'soon' : 'scheduled' };
   }
-  return { categories, today, date, nextDate, record, weighIn, weight, status };
+  return { categories, today, date, nextDate, record, weighIn, weight, status, interval, product };
 });

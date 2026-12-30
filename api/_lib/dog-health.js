@@ -19,4 +19,12 @@ function normalizeDogs(dogs) {
     return { ...dog, weight: health.weight(dog.weight), healthRecords, weightHistory };
   });
 }
-module.exports = { normalizeDogs };
+function normalizeProducts(products) {
+  if (!Array.isArray(products) || products.length > 500) throw Error('Informe até 500 produtos personalizados.');
+  const normalized = products.map(health.product);
+  if (normalized.some(p => !/^custom_[a-zA-Z0-9-]+$/.test(p.id)) || new Set(normalized.map(p => p.id)).size !== normalized.length) throw Error('Identificador de produto inválido ou duplicado.');
+  const names = normalized.map(p => `${p.category}:${p.name}:${p.brand}`.toLocaleLowerCase('pt-BR'));
+  if (new Set(names).size !== names.length) throw Error('Este produto e marca já estão cadastrados.');
+  return normalized;
+}
+module.exports = { normalizeDogs, normalizeProducts };

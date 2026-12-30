@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { normalizeDogs } = require('./_lib/dog-health');
+const { normalizeDogs, normalizeProducts } = require('./_lib/dog-health');
 const {
   readDb,
   writeDb,
@@ -224,8 +224,11 @@ module.exports = async function handler(req, res) {
     // PUT /me/progress
     if (method === 'PUT' && routePath === '/me/progress') {
       const body = await parseBody(req);
-      let dogs;
-      try { dogs = body.dogs === undefined ? (authUser.progress?.dogs || []) : normalizeDogs(body.dogs); }
+      let dogs, healthProducts;
+      try {
+        dogs = body.dogs === undefined ? (authUser.progress?.dogs || []) : normalizeDogs(body.dogs);
+        healthProducts = body.healthProducts === undefined ? (authUser.progress?.healthProducts || []) : normalizeProducts(body.healthProducts);
+      }
       catch (err) { return sendJson(res, 422, { message: err.message }); }
       authUser.progress = {
         ...defaultProgress(),
@@ -240,6 +243,7 @@ module.exports = async function handler(req, res) {
         triageResult: body.triageResult ?? null,
         settings: body.settings || {},
         dogs,
+        healthProducts,
         activeDogId: body.activeDogId === undefined ? (authUser.progress?.activeDogId || null) : body.activeDogId,
       };
       await writeDb(db);
