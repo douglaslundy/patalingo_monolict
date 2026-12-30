@@ -20,21 +20,9 @@ Todas as alterações (novos alunos, progresso e logs) são gravadas diretamente
 ## Hospedar na Vercel (1 Único Repositório)
 1. Suba esta pasta para um repositório no GitHub (todos os arquivos são menores que 2 MiB, sem necessidade de Git LFS).
 2. No painel da Vercel, clique em **Add New → Project** e importe o repositório.
-3. Mantenha o preset **Other** definido por `framework: null` no `vercel.json` e clique em **Deploy** (não há etapa de build). Assim, `public/` é servido como frontend estático e `api/index.js` é publicado como função. O preset Node pode encaminhar as rotas reescritas ao servidor local e devolver HTML no lugar da API.
+3. Clique em **Deploy** (nenhum comando de build ou `npm install` é necessário).
 
-### Persistência na Vercel
-O arquivo `data/patalingo-db.json` é apenas o banco inicial. O diretório `/tmp` da Vercel não é um banco persistente e não deve guardar cadastros ou progresso de produção.
-
-1. No projeto, acesse **Infrastructure → Storage → Integrations → Create Database** (a navegação pode mudar).
-2. Selecione **Upstash → Upstash for Redis**, revise os termos e escolha o plano gratuito, se disponível. O plano tem limites; confira os limites e preços exibidos pelo provedor.
-3. Conecte o banco ao ambiente **Production**, com `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN` ou `KV_REST_API_URL` e `KV_REST_API_TOKEN`. Não publique os valores dessas variáveis no GitHub.
-4. Faça um novo deploy: deployments existentes não recebem variáveis novas automaticamente.
-5. Verifique `/api/v1/health`: deve retornar `storage: "vercel-kv-persistent"`. Confirme também a gravação e leitura de um cadastro de teste após um novo deploy.
-
-A inicialização usa o banco inicial somente se a chave Redis ainda não existir. Dados que ficaram no `/tmp` antes da conexão não são migrados automaticamente. Se já houver usuários, exporte esses dados antes de trocar o armazenamento.
-
-Na Vercel, o backend exige Redis configurado. Erros de leitura ou gravação no Redis são retornados como falhas; o sistema não simula sucesso usando armazenamento temporário. Localmente, sem Redis, o arquivo JSON continua funcionando.
-
-O banco é salvo como um único documento JSON. Esta arquitetura ainda exige evolução para transações por registro se houver gravações simultâneas de vários alunos, pois atualizações concorrentes podem sobrescrever mudanças. Redis persistente não substitui backups ou políticas de retenção.
-
-Validação local do armazenamento: `node --test api/_lib/db.test.cjs`.
+### Importante sobre Persistência na Vercel (Serverless)
+Na Vercel, o sistema de arquivos da função é somente leitura e `/tmp` é temporário (zera quando a instância serverless reinicia após inatividade ou novo deploy).
+- **Sem configurar nada extra**: o monolito já sobe e funciona usando `/tmp/patalingo-db.json` (iniciado a partir de `data/patalingo-db.json`).
+- **Para persistência permanente gratuita na Vercel**: no painel do projeto na Vercel, vá em **Storage → Marketplace → Upstash Redis** (plano gratuito) e conecte ao projeto. A Vercel cria automaticamente `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN` (ou `KV_REST_API_URL` / `KV_REST_API_TOKEN`) e o `api/_lib/db.js` passa a persistir o banco JSON permanentemente sem alterar nenhuma linha de código.
