@@ -12,6 +12,33 @@ const FILE_DB_PATH = process.env.PATALINGO_DB_PATH
 const KV_URL = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').replace(/\/+$/, '');
 const KV_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
 const KV_KEY = process.env.PATALINGO_KV_KEY || 'patalingo:db:v2';
+let localMutation = Promise.resolve();
+
+// The database is one JSON document. Hold a lock across read -> mutate -> write,
+// including between separate Vercel instances, to avoid losing profile/health saves.
+async function acquireMutationLock() {
+  requirePersistentConfig();
+  if (KV_URL && KV_TOKEN) {
+    const lockKey = KV_KEY + ':mutation-lock';
+    const owner = crypto.randomUUID();
+    for (let attempt = 0; attempt < 12; attempt++) {
+      if (await kvCommand(['SET', lockKey, owner, 'NX', 'PX', 60000]) === 'OK') {
+        return async () => {
+          await kvCommand(['EVAL', 'if redis.call("get",KEYS[1]) == ARGV[1] then return redis.call("del",KEYS[1]) else return 0 end', 1, lockKey, owner]);
+        };
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    const error = new Error('Banco ocupado. Tente salvar novamente em alguns instantes.');
+    error.status = 503;
+    throw error;
+  }
+  const previous = localMutation;
+  let release;
+  localMutation = new Promise(resolve => { release = resolve; });
+  await previous;
+  return release;
+}
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -113,6 +140,7 @@ function sanitizeUser(u) {
 }
 
 module.exports = {
+  acquireMutationLock,
   readDb,
   writeDb,
   hashPassword,

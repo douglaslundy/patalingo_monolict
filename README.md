@@ -20,9 +20,32 @@ Todas as alterações (novos alunos, progresso e logs) são gravadas diretamente
 ## Hospedar na Vercel (1 Único Repositório)
 1. Suba esta pasta para um repositório no GitHub (todos os arquivos são menores que 2 MiB, sem necessidade de Git LFS).
 2. No painel da Vercel, clique em **Add New → Project** e importe o repositório.
-3. Clique em **Deploy** (nenhum comando de build ou `npm install` é necessário).
+3. Mantenha o preset **Other** (`framework: null` em `vercel.json`) e clique em **Deploy**. Não há etapa de build. Um push para a branch de produção do projeto conectado aciona um novo deployment.
 
 ### Importante sobre Persistência na Vercel (Serverless)
 Na Vercel, o sistema de arquivos da função é somente leitura e `/tmp` é temporário (zera quando a instância serverless reinicia após inatividade ou novo deploy).
-- **Sem configurar nada extra**: o monolito já sobe e funciona usando `/tmp/patalingo-db.json` (iniciado a partir de `data/patalingo-db.json`).
-- **Para persistência permanente gratuita na Vercel**: no painel do projeto na Vercel, vá em **Storage → Marketplace → Upstash Redis** (plano gratuito) e conecte ao projeto. A Vercel cria automaticamente `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN` (ou `KV_REST_API_URL` / `KV_REST_API_TOKEN`) e o `api/_lib/db.js` passa a persistir o banco JSON permanentemente sem alterar nenhuma linha de código.
+- Na Vercel, o backend exige Redis configurado. Conecte um Upstash Redis ao ambiente Production e configure `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN` (ou `KV_REST_API_URL` e `KV_REST_API_TOKEN`). Depois faça novo deploy. O projeto não informa sucesso usando um arquivo temporário quando o Redis falha.
+- Não publique os valores dessas variáveis. O endpoint `/api/v1/health` deve informar `storage: "vercel-kv-persistent"`. Dados antigos de `/tmp` não são migrados automaticamente.
+- O armazenamento é um documento JSON com bloqueio de gravações concorrentes, inclusive entre funções Vercel. Backups e limites do serviço precisam ser administrados separadamente.
+
+## Perfil, tema e cartão de saúde (v6)
+
+- “Meus Dados” grava nome, e-mail, CPF, senha opcional e tema em `PUT /api/v1/me`. O modal fecha pelo botão de fechar, sem descartar a edição ao clicar fora.
+- A conta é restaurada por `GET /api/v1/me`; a preferência de tema também é mantida no navegador para evitar o clarão no F5.
+- Na aba **Meu Cão**, cada cachorro tem seu próprio cartão com vacinas, vermífugos, coleiras e antiparasitários, data da aplicação, intervalo, próxima data, lote, veterinário e observações. Há edição e exclusão dos registros.
+- As pesagens têm data e peso em kg. Pesos registrados nas aplicações também entram no gráfico. O cadastro do cão cria uma pesagem na data atual; históricos antigos não são inventados. O último peso por data atualiza o cálculo nutricional.
+- Cães, cartões e pesagens são persistidos dentro de `user.progress.dogs` por `PUT /api/v1/me/progress`, isolados pela sessão da conta. Cães anteriormente locais são migrados do cache da mesma conta quando ainda não existem no progresso remoto.
+- Uma cópia local de alterações pendentes permite repetir a sincronização após falha de rede. O cartão distingue gravação na conta de alteração apenas local. A confirmação de gravação depende da resposta da API.
+- O catálogo em `public/health-catalog.js` contém referências dos fabricantes consultadas em 30/12/2026, com links exibidos no próprio cartão. Intervalo de reaplicação não é validade da embalagem, garantia de imunidade, nem dose prescrita. Esquemas iniciais de vacinação exigem intervalo informado pelo usuário conforme prescrição.
+- O service worker busca o aplicativo pela rede antes do cache e nunca armazena respostas da API.
+
+## Verificação
+
+```bash
+npm install
+npm test
+npx playwright install chromium
+npm run test:e2e
+```
+
+Os testes de navegador usam um servidor na porta 3106 e banco separado em `.test-data/`, ignorado pelo Git. Não alteram o banco do projeto. Em Windows com Chrome instalado, usam esse navegador; nos demais ambientes, usam o Chromium do Playwright.

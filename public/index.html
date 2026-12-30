@@ -2,6 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('patalingo_theme_v1') === 'dark' ? 'dark' : 'light'; } catch (_) {}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PataLingo — Adestramento Pet em Microlições</title>
   <style>
@@ -2411,6 +2412,7 @@
     .dd-badge-retry { padding:3px 9px; border-radius:999px; font-size:11px; font-weight:900; background:#FEF3C7; color:#92400E; }
     [data-theme="dark"] .dd-badge-retry { background:#3B2B14 !important; color:#FDE68A !important; border:1px solid #854D0E !important; }
   </style>
+  <link rel="stylesheet" href="./health.css" />
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#58CC02" />
 </head>
@@ -3038,6 +3040,9 @@
     </div>
   </div>
 
+  <script src="./config.js"></script>
+  <script src="./api-bridge.js"></script>
+  <script src="./health-core.js"></script>
   <script>
     /* ========================
        0. EMBEDDED NATURAL PT-BR AUDIO (GEMINI TTS -> MP3 BASE64)
@@ -4237,7 +4242,8 @@
       try { localStorage.setItem('patalingo_state_v1', jsonStr); } catch (e) {}
       try { window.name = 'PATALINGO_STATE:' + jsonStr; } catch (e) {}
       idbPutState(jsonStr);
-      if (typeof window.__PL_SYNC_USER_PROGRESS === 'function') window.__PL_SYNC_USER_PROGRESS(state);
+      if (typeof window.__PL_SYNC_USER_PROGRESS === 'function') return window.__PL_SYNC_USER_PROGRESS(state);
+      return Promise.resolve(false);
     }
 
     function encodeProgressCode() {
@@ -25224,12 +25230,13 @@
             statusEl.textContent = '❌ Código inválido. Cole o código completo começando com PL1-.';
             return;
           }
-          state = restored;
+          state = { ...state, ...restored };
           saveState();
           renderStats();
           renderCourseSwitcher();
           renderPath(); renderCurriculum();
           focusNextPendingLesson(false);
+          window.__PL_RENDER_MY_DOG?.();
           statusEl.style.color = '#46A302';
           statusEl.textContent = `✅ Restaurado! ${state.completedLessons.length} aulas e ${state.xp} XP recuperados.`;
           setTimeout(() => backdrop.classList.add('hidden'), 1100);
@@ -25238,6 +25245,7 @@
 
       // Async IndexedDB hydration in case localStorage was cleared
       idbLoadState((idbObj) => {
+        if (window.__PL_CURRENT_USER || window.PataLingoAPI?.enabled) return;
         const merged = pickRicherState(state, idbObj);
         if (merged !== state) {
           state = merged;
@@ -25771,34 +25779,64 @@
       let activeArea = 'auth'; // 'auth' | 'admin' | 'student'
 
       // Theme management
-      function applyTheme(theme) {
+      function applyTheme(theme, persist = false) {
         const t = theme === 'dark' ? 'dark' : 'light';
         document.documentElement.setAttribute('data-theme', t);
         try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
         document.querySelectorAll('.js-theme-toggle').forEach(cb => { cb.checked = (t === 'dark'); });
         if (currentUser) {
           currentUser.theme = t;
+          try { localStorage.setItem(THEME_KEY + ':' + currentUser.id, t); } catch (_) {}
           saveDb(db);
+          if (persist && window.PataLingoAPI?.enabled && window.PataLingoAPI.getToken()) {
+            const key = THEME_KEY + ':pending:' + currentUser.id;
+            try { localStorage.setItem(key, t); } catch (_) {}
+            window.PataLingoAPI.updateMe({ theme: t }).then(() => {
+              try { if (localStorage.getItem(key) === t) localStorage.removeItem(key); } catch (_) {}
+            }).catch(err => {
+              const msg = document.getElementById('mpMsg');
+              msg.className = 'auth-msg';
+              msg.textContent = 'Tema mantido neste dispositivo. Não foi possível salvar na conta: ' + err.message;
+            });
+          }
         }
         if (activeArea === 'admin') renderPeakHoursChart();
       }
 
       document.querySelectorAll('.js-theme-toggle').forEach(cb => {
-        cb.addEventListener('change', () => applyTheme(cb.checked ? 'dark' : 'light'));
+        cb.addEventListener('change', () => applyTheme(cb.checked ? 'dark' : 'light', true));
       });
 
       const initTheme = (() => { try { return localStorage.getItem(THEME_KEY) || 'light'; } catch (e) { return 'light'; } })();
       applyTheme(initTheme);
 
       // Expose hooks to student app
+      const pendingKey = id => 'patalingo_progress_pending_v1:' + id;
       window.__PL_SYNC_USER_PROGRESS = function(st) {
-        if (!currentUser) return;
-        currentUser.progress = JSON.parse(JSON.stringify(st));
+        if (!currentUser) return Promise.resolve(false);
+        const user = currentUser;
+        const snapshot = JSON.parse(JSON.stringify(st));
+        const serialized = JSON.stringify(snapshot);
+        user.progress = snapshot;
         saveDb(db);
-        if (window.PataLingoAPI && window.PataLingoAPI.enabled && window.PataLingoAPI.getToken()) {
-          window.PataLingoAPI.syncProgress(currentUser.progress).catch(() => {});
+        try { localStorage.setItem(pendingKey(user.id), serialized); } catch (_) {}
+        if (window.PataLingoAPI?.enabled && window.PataLingoAPI.getToken()) {
+          return window.PataLingoAPI.syncProgress(snapshot).then(() => {
+            try {
+              if (localStorage.getItem(pendingKey(user.id)) === serialized) localStorage.removeItem(pendingKey(user.id));
+            } catch (_) {}
+            window.dispatchEvent(new CustomEvent('patalingo-sync', { detail: { ok: true, userId: user.id } }));
+            return true;
+          }).catch(err => {
+            window.dispatchEvent(new CustomEvent('patalingo-sync', { detail: { ok: false, userId: user.id, message: err.message } }));
+            return false;
+          });
         }
+        return Promise.resolve(!window.PataLingoAPI?.enabled);
       };
+      window.addEventListener('online', () => {
+        if (currentUser) window.__PL_SYNC_USER_PROGRESS(currentUser.progress || state);
+      });
       window.__PL_LOG_ACTIVITY = function(type, lessonId, courseId) {
         if (!currentUser) return;
         db.activityLogs.push({
@@ -25838,6 +25876,7 @@
           if (btnNavGoAdmin) {
             btnNavGoAdmin.classList.toggle('hidden-nav', currentUser.role !== 'admin');
           }
+          window.__PL_RENDER_MY_DOG?.();
         } else if (area === 'admin' && currentUser) {
           window.__PL_CURRENT_USER = currentUser;
           const lbl = document.getElementById('adminPopUserLabel');
@@ -25848,10 +25887,34 @@
       }
 
       function loginUser(user) {
-        currentUser = user;
-        window.__PL_CURRENT_USER = user;
+        const cached = db.users.find(u => u.id === user.id);
+        const progress = { ...(user.progress || {}) };
+        // Migrate previously local dogs only within the same account.
+        if (!Array.isArray(progress.dogs) && Array.isArray(cached?.progress?.dogs)) {
+          progress.dogs = cached.progress.dogs;
+          progress.activeDogId = cached.progress.activeDogId;
+        }
+        try {
+          const pending = localStorage.getItem(pendingKey(user.id));
+          if (pending) Object.assign(progress, JSON.parse(pending));
+        } catch (_) {}
+        const canonical = { ...user, progress };
+        if (window.PataLingoAPI?.enabled) delete canonical.pass;
+        const idx = db.users.findIndex(u => u.id === user.id);
+        if (idx < 0) db.users.push(canonical); else db.users[idx] = canonical;
+        currentUser = canonical;
+        window.__PL_CURRENT_USER = canonical;
+        saveDb(db);
         try { localStorage.setItem(SESSION_KEY, user.id); } catch (e) {}
-        applyTheme(user.theme || initTheme);
+        let preferredTheme = user.theme || initTheme;
+        const themePendingKey = THEME_KEY + ':pending:' + user.id;
+        try { preferredTheme = localStorage.getItem(themePendingKey) || preferredTheme; } catch (_) {}
+        applyTheme(preferredTheme);
+        if (preferredTheme !== user.theme && window.PataLingoAPI?.getToken()) {
+          window.PataLingoAPI.updateMe({ theme: preferredTheme }).then(() => {
+            try { if (localStorage.getItem(themePendingKey) === preferredTheme) localStorage.removeItem(themePendingKey); } catch (_) {}
+          }).catch(() => {});
+        }
         if (user.role === 'admin') {
           showArea('admin');
         } else {
@@ -25903,7 +25966,7 @@
         try {
           const data = await window.PataLingoAPI.adminDashboard();
           if (data && Array.isArray(data.users)) {
-            db.users = data.users;
+            db.users = data.users.map(u => u.id === currentUser?.id ? Object.assign(currentUser, { ...u, progress: currentUser.progress, theme: currentUser.theme }) : u);
             db.activityLogs = Array.isArray(data.activityLogs) ? data.activityLogs : [];
             saveDb(db);
             if (activeArea === 'admin') {
@@ -25928,10 +25991,7 @@
             const res = await window.PataLingoAPI.login(email, pass);
             if (res && res.token && res.user) {
               window.PataLingoAPI.setToken(res.token);
-              const idx = db.users.findIndex(u => u.id === res.user.id || u.email.toLowerCase() === res.user.email.toLowerCase());
-              if (idx >= 0) db.users[idx] = { ...db.users[idx], ...res.user };
-              else db.users.push(res.user);
-              saveDb(db);
+              // loginUser reconciles this response with the account's local cache.
               loginMsg.textContent = '';
               loginUser(res.user);
               if (res.user.role === 'admin') hydrateAdminFromApi();
@@ -26079,7 +26139,7 @@
       }
 
       document.getElementById('btnCloseMyProfile').addEventListener('click', () => mpBackdrop.classList.add('hidden'));
-      mpBackdrop.addEventListener('click', (e) => { if (e.target === mpBackdrop) mpBackdrop.classList.add('hidden'); });
+      // Close only through the explicit close button; outside clicks preserve the form.
       document.getElementById('btnMpLogout').addEventListener('click', logoutUser);
       document.getElementById('btnMpSwitchArea').addEventListener('click', () => {
         mpBackdrop.classList.add('hidden');
@@ -26088,7 +26148,7 @@
         }
       });
 
-      document.getElementById('formMyProfile').addEventListener('submit', (e) => {
+      document.getElementById('formMyProfile').addEventListener('submit', async (e) => {
         e.preventDefault();
         if (!currentUser) return;
         const name = document.getElementById('mpName').value.trim();
@@ -26102,15 +26162,30 @@
         if (db.users.some(u => u.id !== currentUser.id && u.email.toLowerCase() === email)) {
           mpMsg.className = 'auth-msg'; mpMsg.textContent = 'Este e-mail já pertence a outro usuário.'; return;
         }
-        currentUser.name = name;
-        currentUser.email = email;
-        currentUser.cpf = cpf;
-        if (pass) currentUser.pass = pass;
-        saveDb(db);
-        mpMsg.className = 'auth-msg ok';
-        mpMsg.textContent = '✅ Dados atualizados com sucesso!';
-        const lbl = document.getElementById('adminPopUserLabel');
-        if (lbl) lbl.textContent = `${currentUser.name} (${currentUser.email})`;
+        const button = e.currentTarget.querySelector('button[type="submit"]');
+        button.disabled = true;
+        mpMsg.className = 'auth-msg';
+        mpMsg.textContent = 'Salvando…';
+        try {
+          const payload = { name, email, cpf, theme: currentUser.theme };
+          if (pass) payload.password = pass;
+          if (window.PataLingoAPI?.enabled) {
+            const response = await window.PataLingoAPI.updateMe(payload);
+            Object.assign(currentUser, { ...response.user, progress: currentUser.progress, theme: document.documentElement.dataset.theme });
+          } else {
+            Object.assign(currentUser, { name, email, cpf });
+            if (pass) currentUser.pass = pass;
+          }
+          saveDb(db);
+          document.getElementById('mpPass').value = '';
+          mpMsg.className = 'auth-msg ok';
+          mpMsg.textContent = 'Dados atualizados e salvos com sucesso!';
+          const lbl = document.getElementById('adminPopUserLabel');
+          if (lbl) lbl.textContent = `${currentUser.name} (${currentUser.email})`;
+        } catch (err) {
+          mpMsg.className = 'auth-msg';
+          mpMsg.textContent = 'Não foi possível salvar: ' + err.message;
+        } finally { button.disabled = false; }
         if (activeArea === 'admin') renderAdminUsers();
       });
 
@@ -26403,11 +26478,26 @@
       // Restore existing session or show Login Gate
       const savedUid = (() => { try { return localStorage.getItem(SESSION_KEY); } catch (e) { return null; } })();
       const savedUser = savedUid ? db.users.find(u => u.id === savedUid && u.status === 'active') : null;
-      if (savedUser) {
-        loginUser(savedUser);
-      } else {
+      if (window.PataLingoAPI?.enabled && window.PataLingoAPI.getToken()) {
         showArea('auth');
-      }
+        loginMsg.textContent = 'Restaurando sua conta…';
+        window.PataLingoAPI.me().then(data => {
+          loginMsg.textContent = '';
+          loginUser(data.user);
+          if (data.user.role === 'admin') hydrateAdminFromApi();
+        }).catch(err => {
+          if (err.status === 401 || err.status === 403) {
+            window.PataLingoAPI.setToken('');
+            localStorage.removeItem(SESSION_KEY);
+            showArea('auth');
+          } else if (savedUser) {
+            loginUser(savedUser);
+          }
+          loginMsg.textContent = 'Não foi possível restaurar a conta: ' + err.message;
+        });
+      } else if (savedUser && !window.PataLingoAPI?.enabled) {
+        loginUser(savedUser);
+      } else { showArea('auth'); }
     })();
 
     /* ========================
@@ -26631,6 +26721,7 @@
         const dogs = getDogs();
         const active = getActiveDog();
         const chipsEl = document.getElementById('dogSelectorChips');
+        window.__PL_RENDER_HEALTH?.();
         chipsEl.innerHTML = dogs.map(d => `
           <button type="button" class="dog-chip ${active && active.id === d.id ? 'active' : ''}" data-dogid="${d.id}">🐶 ${d.name}</button>
         `).join('');
@@ -26690,6 +26781,7 @@
       }
 
       window.__PL_RENDER_MY_DOG = renderMyDogView;
+      window.__PL_DOG_STORE = { getDogs, getActiveDog, save: () => saveState() };
 
       document.getElementById('btnNewDog')?.addEventListener('click', () => {
         document.getElementById('dogEditId').value = '';
@@ -26729,9 +26821,20 @@
           dogs.push({ id: newId, name, breed, dob, weight, neuter, climate, savedDiets: [] });
           state.activeDogId = newId;
         }
-        saveState();
-        msg.className = 'auth-msg ok';
-        msg.textContent = `✅ ${name} salvo com sucesso! Dieta personalizada pronta abaixo.`;
+        const savedDog = getActiveDog();
+        if (savedDog && window.PataHealth) {
+          const history = savedDog.weightHistory ||= [];
+          const day = window.PataHealth.today();
+          const existing = history.find(w => w.date === day && w.sourceId === 'profile');
+          if (existing) existing.kg = weight;
+          else history.push({ id: 'weight_' + Date.now(), date: day, kg: weight, sourceId: 'profile' });
+        }
+        saveState().then(ok => {
+          msg.className = ok ? 'auth-msg ok' : 'auth-msg';
+          msg.textContent = ok ? 'Cão salvo na conta.' : 'Cão salvo neste dispositivo. Sincronização pendente; confira sua conexão.';
+        });
+        msg.className = 'auth-msg';
+        msg.textContent = 'Salvando cão e calculando nutrição…';
         renderMyDogView();
       });
 
@@ -27093,6 +27196,8 @@
       setTimeout(updateDailyBadge, 150);
     })();
   </script>
+  <script src="./health-catalog.js"></script>
+  <script src="./health-ui.js"></script>
   <!-- MODAL: AVALIAÇÃO OBJETIVA DE EVOLUÇÃO DO EXERCÍCIO DIÁRIO -->
   <div id="dailyEvalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Avaliar Evolução do Exercício">
     <div class="modal-card daily-eval-card">
@@ -27108,8 +27213,6 @@
       </div>
     </div>
   </div>
-  <script src="./config.js"></script>
-  <script src="./api-bridge.js"></script>
   <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("./sw.js").catch(()=>{});}</script>
 </body>
 </html>

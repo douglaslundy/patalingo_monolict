@@ -48,3 +48,5 @@ server.listen(PORT, () => {
   console.log(`PataLingo Monolith rodando em http://localhost:${PORT}`);
   console.log(`Modo de armazenamento: ${getStorageMode()} (${FILE_DB_PATH})`);
 });
+
+module.exports = server;

@@ -2,24 +2,39 @@
 (function () {
   const BASE = (window.PATALINGO_API_URL || '').replace(/\/+$/, '');
   const TOKEN_KEY = 'patalingo_sanctum_token_v1';
+  let requestQueue = Promise.resolve();
 
   const api = {
     enabled: Boolean(BASE),
     getToken: () => localStorage.getItem(TOKEN_KEY) || '',
     setToken: (t) => t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY),
 
-    async req(method, path, body) {
+    req(method, path, body) {
+      const token = api.getToken();
+      const serialized = body === undefined ? undefined : JSON.stringify(body);
+      // Serialize account mutations and telemetry so a late request cannot undo a newer save.
+      const run = requestQueue.catch(() => {}).then(() => api.perform(method, path, serialized, token));
+      requestQueue = run;
+      return run;
+    },
+
+    async perform(method, path, body, token) {
       if (!BASE) return null;
       const headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
-      const token = api.getToken();
       if (token) headers['Authorization'] = 'Bearer ' + token;
       const res = await fetch(BASE + path, {
         method,
         headers,
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(20000),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || 'Erro na API (' + res.status + ')');
+      if (!res.ok) {
+        const error = new Error(data.message || 'Erro na API (' + res.status + ')');
+        error.status = res.status;
+        throw error;
+      }
       return data;
     },
 
@@ -32,6 +47,7 @@
       api.setToken('');
     },
     syncProgress: (stateObj) => api.req('PUT', '/me/progress', {
+      ...stateObj,
       activeCourseId: stateObj.activeCourseId || 'pet',
       xp: stateObj.xp || 0,
       streak: stateObj.streak ?? 0,

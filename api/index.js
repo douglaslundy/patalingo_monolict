@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { normalizeDogs } = require('./_lib/dog-health');
 const {
   readDb,
   writeDb,
@@ -8,6 +9,7 @@ const {
   verifyPassword,
   getStorageMode,
   sanitizeUser,
+  acquireMutationLock,
 } = require('./_lib/db');
 
 function sendJson(res, status, payload) {
@@ -91,7 +93,9 @@ module.exports = async function handler(req, res) {
   if (routePath === '/api' || routePath === '/api/index.js') routePath = '/';
   const method = (req.method || 'GET').toUpperCase();
 
+  let releaseMutation;
   try {
+    if (!['GET', 'HEAD'].includes(method)) releaseMutation = await acquireMutationLock();
     const db = await readDb();
 
     // Public: Health check
@@ -195,6 +199,9 @@ module.exports = async function handler(req, res) {
       const email = String(body.email || authUser.email).trim().toLowerCase();
       const cpf = body.cpf !== undefined ? maskCpf(body.cpf) : authUser.cpf;
       if (name.length < 3) return sendJson(res, 422, { message: 'Nome inválido.' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(res, 422, { message: 'E-mail inválido.' });
+      if (cpf && db.users.some(u => u.id !== authUser.id && u.cpf === cpf)) return sendJson(res, 422, { message: 'Este CPF já pertence a outro usuário.' });
+      if (body.password && !isValidPass(body.password)) return sendJson(res, 422, { message: 'A nova senha deve ter entre 6 e 8 dígitos.' });
       if (db.users.some((u) => u.id !== authUser.id && u.email.toLowerCase() === email)) {
         return sendJson(res, 422, { message: 'Este e-mail já pertence a outro usuário.' });
       }
@@ -203,7 +210,6 @@ module.exports = async function handler(req, res) {
       authUser.cpf = cpf;
       if (body.theme === 'dark' || body.theme === 'light') authUser.theme = body.theme;
       if (body.password) {
-        if (!isValidPass(body.password)) return sendJson(res, 422, { message: 'A nova senha deve ter entre 6 e 8 dígitos.' });
         authUser.passwordHash = hashPassword(body.password);
       }
       await writeDb(db);
@@ -218,9 +224,13 @@ module.exports = async function handler(req, res) {
     // PUT /me/progress
     if (method === 'PUT' && routePath === '/me/progress') {
       const body = await parseBody(req);
+      let dogs;
+      try { dogs = body.dogs === undefined ? (authUser.progress?.dogs || []) : normalizeDogs(body.dogs); }
+      catch (err) { return sendJson(res, 422, { message: err.message }); }
       authUser.progress = {
         ...defaultProgress(),
         ...(authUser.progress || {}),
+        ...body,
         activeCourseId: body.activeCourseId || 'pet',
         xp: Number(body.xp) || 0,
         streak: Number(body.streak) || 0,
@@ -229,6 +239,8 @@ module.exports = async function handler(req, res) {
         courseUnlocks: body.courseUnlocks || {},
         triageResult: body.triageResult ?? null,
         settings: body.settings || {},
+        dogs,
+        activeDogId: body.activeDogId === undefined ? (authUser.progress?.activeDogId || null) : body.activeDogId,
       };
       await writeDb(db);
       return sendJson(res, 200, { progress: authUser.progress });
@@ -412,6 +424,10 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 404, { message: `Rota não encontrada: ${method} ${routePath}` });
   } catch (err) {
     console.error('[PataLingo API Error]', err);
-    return sendJson(res, 500, { message: 'Erro interno do servidor.', detail: err.message });
+    return sendJson(res, err.status || 500, { message: err.status === 503 ? err.message : 'Não foi possível salvar ou carregar os dados. Tente novamente.', detail: err.message });
+  } finally {
+    if (releaseMutation) {
+      try { await releaseMutation(); } catch (err) { console.error('[PataLingo lock release]', err.message); }
+    }
   }
 };

@@ -18,6 +18,7 @@ function load(env = {}, fetchImpl) {
     } : require(name),
     fetch: fetchImpl,
     AbortSignal,
+    setTimeout,
   };
   vm.runInNewContext(source, context);
   return { db: context.module.exports, writes, seed };
@@ -64,4 +65,30 @@ test('local development retains file persistence', async () => {
   assert.equal((await db.readDb()).users[0].id, 'admin');
   await db.writeDb({ users: [] });
   assert.equal(writes.length, 1);
+});
+
+test('local read-modify-write locks serialize concurrent requests', async () => {
+  const { db } = load();
+  const releaseFirst = await db.acquireMutationLock();
+  let acquired = false;
+  const second = db.acquireMutationLock().then(release => { acquired = true; return release; });
+  await Promise.resolve();
+  assert.equal(acquired, false);
+  releaseFirst();
+  const releaseSecond = await second;
+  assert.equal(acquired, true);
+  releaseSecond();
+});
+
+test('Redis mutations acquire a shared expiring lock and release only their own lock', async () => {
+  const commands = [];
+  const { db } = load(env, redis(['OK', 1], commands));
+  const release = await db.acquireMutationLock();
+  assert.equal(commands[0][0], 'SET');
+  assert.equal(commands[0][1], 'patalingo:db:v2:mutation-lock');
+  assert.equal(commands[0][3], 'NX');
+  assert.equal(commands[0][5], 60000);
+  await release();
+  assert.equal(commands[1][0], 'EVAL');
+  assert.equal(commands[1][4], commands[0][2]);
 });
