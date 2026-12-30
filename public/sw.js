@@ -1,5 +1,5 @@
-const CACHE_NAME = 'patalingo-v61-health-products-pdf';
-const SHELL_ASSETS = ['./', './index.html', './config.js', './api-bridge.js', './health-core.js', './health-catalog.js', './health-ui.js', './health-pdf.js', './vendor/jspdf.umd.min.js', './health.css', './manifest.json'];
+const CACHE_NAME = 'patalingo-v62-paw-icons';
+const SHELL_ASSETS = ['./', './index.html', './config.js', './api-bridge.js', './health-core.js', './health-catalog.js', './health-ui.js', './health-pdf.js', './vendor/jspdf.umd.min.js', './health.css', './manifest.json', './favicon.svg?v=1', './favicon.ico?v=1', './apple-touch-icon.png?v=1', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(SHELL_ASSETS)).then(() => self.skipWaiting()));
