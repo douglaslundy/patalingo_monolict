@@ -1,4 +1,4 @@
-const CACHE_NAME = 'patalingo-v47-shell';
+const CACHE_NAME = 'patalingo-v48-shell';
 const SHELL_ASSETS = ['./', './index.html', './config.js', './api-bridge.js', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

@@ -37,39 +37,46 @@ function readSeed() {
   return JSON.parse(raw);
 }
 
-async function kvGet() {
-  const res = await fetch(`${KV_URL}/get/${encodeURIComponent(KV_KEY)}`, {
-    headers: { Authorization: `Bearer ${KV_TOKEN}` },
-  });
-  if (!res.ok) throw new Error(`KV GET failed (${res.status})`);
-  const body = await res.json();
-  if (!body || !body.result) return null;
-  return typeof body.result === 'string' ? JSON.parse(body.result) : body.result;
-}
-
-async function kvSet(dbObj) {
-  const res = await fetch(`${KV_URL}/set/${encodeURIComponent(KV_KEY)}`, {
+async function kvCommand(command) {
+  const res = await fetch(KV_URL, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${KV_TOKEN}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(JSON.stringify(dbObj)),
+    body: JSON.stringify(command),
+    signal: AbortSignal.timeout(8000),
   });
-  if (!res.ok) throw new Error(`KV SET failed (${res.status})`);
+  if (!res.ok) throw new Error(`Redis request failed (${res.status})`);
+  const body = await res.json();
+  if (!body || body.error) throw new Error('Redis command failed');
+  return body.result;
+}
+
+function parseRemote(value) {
+  // Also accept values written with the previous double-serialization format.
+  let db = value;
+  for (let i = 0; i < 2 && typeof db === 'string'; i++) db = JSON.parse(db);
+  if (!db || !Array.isArray(db.users)) throw new Error('Invalid Redis database');
+  return db;
+}
+
+function requirePersistentConfig() {
+  if (Boolean(KV_URL) !== Boolean(KV_TOKEN) || (IS_VERCEL && !(KV_URL && KV_TOKEN))) {
+    throw new Error('Configure Upstash Redis REST URL and token, then redeploy');
+  }
 }
 
 async function readDb() {
+  requirePersistentConfig();
   if (KV_URL && KV_TOKEN) {
-    try {
-      const remote = await kvGet();
-      if (remote && Array.isArray(remote.users)) return remote;
-      const seed = readSeed();
-      await kvSet(seed);
-      return seed;
-    } catch (err) {
-      console.error('[PataLingo DB] KV fallback to local file:', err.message);
-    }
+    const remote = await kvCommand(['GET', KV_KEY]);
+    if (remote !== null) return parseRemote(remote);
+    const seed = readSeed();
+    // A simultaneous cold start must never overwrite another instance's data.
+    const created = await kvCommand(['SET', KV_KEY, JSON.stringify(seed), 'NX']);
+    if (created === 'OK') return seed;
+    return parseRemote(await kvCommand(['GET', KV_KEY]));
   }
   if (!fs.existsSync(FILE_DB_PATH)) {
     const seed = readSeed();
@@ -81,12 +88,11 @@ async function readDb() {
 }
 
 async function writeDb(dbObj) {
+  requirePersistentConfig();
   if (KV_URL && KV_TOKEN) {
-    try {
-      await kvSet(dbObj);
-    } catch (err) {
-      console.error('[PataLingo DB] KV write error:', err.message);
-    }
+    const result = await kvCommand(['SET', KV_KEY, JSON.stringify(dbObj)]);
+    if (result !== 'OK') throw new Error('Redis did not confirm the write');
+    return;
   }
   fs.mkdirSync(path.dirname(FILE_DB_PATH), { recursive: true });
   const tmp = FILE_DB_PATH + '.tmp';
